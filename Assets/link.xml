@@ -1,0 +1,25 @@
+<linker>
+  <assembly fullname="Assembly-CSharp">
+    <type fullname="AdInfo" preserve="all" />
+    <type fullname="DeviceInfo" preserve="all" />
+    <type fullname="LanguageConfigItem" preserve="all" />
+    <type fullname="LoginReqInput" preserve="all" />
+    <type fullname="MinerConfigItem" preserve="all" />
+    <type fullname="MinerSaveModel" preserve="all" />
+    <type fullname="MiscConfig" preserve="all" />
+    <type fullname="NetLoginInfo" preserve="all" />
+    <type fullname="NetLoginRsp" preserve="all" />
+    <type fullname="Network.Base.RequestInput" preserve="all" />
+    <type fullname="Network.Base.Response" preserve="all" />
+    <type fullname="ShopConfigItem" preserve="all" />
+    <type fullname="TaskConfigItem" preserve="all" />
+    <type fullname="TaskConfigRoot" preserve="all" />
+    <type fullname="TaskMilestoneItem" preserve="all" />
+    <type fullname="TaskMilestoneSaveItem" preserve="all" />
+    <type fullname="TaskSaveItem" preserve="all" />
+    <type fullname="TaskSaveRoot" preserve="all" />
+    <type fullname="PlatformMsg" preserve="nothing">
+      <method name="MsgFromNative" />
+    </type>
+  </assembly>
+</linker>
