@@ -1,6 +1,6 @@
-using System;
+﻿using System;
 using System.Reflection;
-using FrameWork.UI;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
@@ -15,10 +15,20 @@ public static partial class UIBindCodeGenerator
     /// </summary>
     private static class Binding
     {
+        private static bool IsBindableField(FieldInfo field)
+        {
+            if (!Attribute.IsDefined(field, typeof(SerializeField)))
+                return false;
+            if (field.Name.StartsWith("item", StringComparison.Ordinal))
+                return typeof(MonoBehaviour).IsAssignableFrom(field.FieldType);
+            return PrefixComponentMap.Any(p => field.Name.StartsWith(p.Key, StringComparison.Ordinal)
+                && p.Value.IsAssignableFrom(field.FieldType));
+        }
+
         /// <summary>
         /// 自动绑定：遍历脚本的 SerializeField 字段，查找同名节点并赋值
         /// </summary>
-        public static void AutoBindNode(GameObject root, ViewBase uiBase)
+        public static void AutoBindNode(GameObject root, MonoBehaviour uiBase)
         {
             var type = uiBase.GetType();
             var fields = type.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
@@ -28,7 +38,10 @@ public static partial class UIBindCodeGenerator
 
             foreach (var field in fields)
             {
-                if (!Attribute.IsDefined(field, typeof(SerializeField)))
+                if (!IsBindableField(field))
+                    continue;
+
+                if (field.GetValue(uiBase) is UnityEngine.Object assigned && assigned != null)
                     continue;
 
                 var target = FindChildByFieldName(root.transform, field.Name);
@@ -48,12 +61,12 @@ public static partial class UIBindCodeGenerator
             // 绑定 item 组件内部的字段
             foreach (var field in fields)
             {
-                if (!Attribute.IsDefined(field, typeof(SerializeField)))
+                if (!IsBindableField(field))
                     continue;
 
-                // 检查是否是 item 类型字段（字段名以 item 开头）（继承 MonoBehaviour 但不是 ViewBase）
+                // 检查是否是 item 类型字段（字段名以 item 开头）（继承 MonoBehaviour ）
                 var fieldType = field.FieldType;
-                if (field.Name.StartsWith("item") && typeof(MonoBehaviour).IsAssignableFrom(fieldType) && !typeof(ViewBase).IsAssignableFrom(fieldType))
+                if (field.Name.StartsWith("item") && typeof(MonoBehaviour).IsAssignableFrom(fieldType))
                 {
                     var itemComponent = field.GetValue(uiBase) as MonoBehaviour;
                     if (itemComponent != null)
@@ -93,7 +106,10 @@ public static partial class UIBindCodeGenerator
             
             foreach (var field in fields)
             {
-                if (!Attribute.IsDefined(field, typeof(SerializeField)))
+                if (!IsBindableField(field))
+                    continue;
+
+                if (field.GetValue(itemComponent) is UnityEngine.Object assigned && assigned != null)
                     continue;
 
                 var target = FindChildByFieldName(itemRoot.transform, field.Name);
@@ -127,7 +143,7 @@ public static partial class UIBindCodeGenerator
         /// <summary>
         /// 尝试将字段绑定到目标 Transform
         /// </summary>
-        private static bool TryBindField(FieldInfo field, Transform target, ViewBase uiBase)
+        private static bool TryBindField(FieldInfo field, Transform target, MonoBehaviour uiBase)
         {
             var fieldType = field.FieldType;
             object value = null;
@@ -147,7 +163,7 @@ public static partial class UIBindCodeGenerator
             else if (typeof(Component).IsAssignableFrom(fieldType))
             {
                 // 如果是 MonoBehaviour 子类且不是 ViewBase，可能是 item 类型，需要自动附加组件
-                if (field.Name.StartsWith("item") && fieldType.IsSubclassOf(typeof(MonoBehaviour)) && !fieldType.IsSubclassOf(typeof(ViewBase)))
+                if (field.Name.StartsWith("item") && fieldType.IsSubclassOf(typeof(MonoBehaviour)))
                 {
                     var comp = target.GetComponent(fieldType);
                     if (comp == null)

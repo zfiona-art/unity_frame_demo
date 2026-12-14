@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading.Tasks;
 using FrameWork.Message;
-using FrameWork.UI;
 using UnityEngine;
 
 public enum AdPlacement
@@ -199,26 +198,14 @@ public class CommonModel
         var response = await tcs.Task;
         if (response != null)
         {
-            if (UIManager.Instance.IsShowing(ViewId.NetErrView))
-            {
-                UIManager.Instance.CloseView(ViewId.NetErrView);
-            }
-
+            GameEvent.Send(GameEvent.NetworkReady);
             return;
         }
 
         times++;
         if (times >= 3)
         {
-            if (!UIManager.Instance.IsShowing(ViewId.NetErrView))
-            {
-                await UIManager.Instance.LoadPopUp(ViewId.NetErrView);
-            }
-            else
-            {
-                UIManager.Instance.Tip("tips.network_request_failed");
-            }
-
+            GameEvent.Send(GameEvent.NetworkFailed);
             return;
         }
 

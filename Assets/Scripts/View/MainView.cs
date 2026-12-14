@@ -34,7 +34,7 @@ public class MainView : ViewBase
 
     private void OnBtnSetting()
     {
-        _= UIManager.Instance.LoadPopUp(ViewId.SettingView);
+        GameEvent.Send(GameEvent.OpenSettings);
     }
 
     private void OnBtnStart()

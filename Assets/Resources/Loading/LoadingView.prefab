@@ -86,7 +86,7 @@ GameObject:
   - component: {fileID: 4909265223216509445}
   - component: {fileID: 6941842551059985466}
   m_Layer: 0
-  m_Name: Slider
+  m_Name: sliderProgress
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -218,8 +218,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   animType: 0
-  _slider: {fileID: 6941842551059985466}
-  _progressText: {fileID: 9139159422777034329}
+  sliderProgress: {fileID: 6941842551059985466}
+  txtProgress: {fileID: 9139159422777034329}
 --- !u!1 &2783530258925563420
 GameObject:
   m_ObjectHideFlags: 0
@@ -532,7 +532,7 @@ GameObject:
   - component: {fileID: 385400601589288023}
   - component: {fileID: 9139159422777034329}
   m_Layer: 0
-  m_Name: ProgressLab
+  m_Name: txtProgress
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

@@ -63,7 +63,7 @@ public class SettingView : ViewBase
 
     private void OnClickClose()
     {
-        OnClickCloseBtn();
+        GameEvent.Send(GameEvent.CloseSettings);
     }
 
     private void OnClickCopy()
@@ -72,7 +72,7 @@ public class SettingView : ViewBase
         if (!string.IsNullOrEmpty(did))
         {
             PlatformHelper.Platform.CopyStr(did);
-            UIManager.Instance.Tip("mining.copied");
+            GameEvent.Send(GameEvent.Notice, "mining.copied");
         }
     }
 
@@ -105,7 +105,7 @@ public class SettingView : ViewBase
         {
             _gmClickCount = 0;
             ModelMgr.Instance.Common.removeAds = true;
-            UIManager.Instance.Tip("mining.gm_remove_ads_enabled");
+            GameEvent.Send(GameEvent.Notice, "mining.gm_remove_ads_enabled");
         }
     }
 

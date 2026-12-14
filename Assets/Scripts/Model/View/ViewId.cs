@@ -1,4 +1,4 @@
-public class ViewId
+﻿public class ViewId
 {
     public const string Loading = "Loading";
     public const string MsgTip = "MsgTip";

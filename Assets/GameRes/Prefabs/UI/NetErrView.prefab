@@ -427,7 +427,7 @@ GameObject:
   - component: {fileID: 4250666484989210740}
   - component: {fileID: 3600799688043572686}
   m_Layer: 0
-  m_Name: Content
+  m_Name: content
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -552,7 +552,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4c10ebd35a1124fa099e1423c3ec680a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::NetErrView
-  animType: 0
+  animType: 1
   btnNet: {fileID: 2289461432071314075}
 --- !u!1 &7990703129261889388
 GameObject:

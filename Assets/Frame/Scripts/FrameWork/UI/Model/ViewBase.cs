@@ -10,6 +10,7 @@ namespace FrameWork.UI
     public abstract class ViewBase : MonoBehaviour
     {
         private Transform _content;
+        private Sequence scaleSequence;
         [SerializeField] protected AnimType animType = AnimType.None;
         #region 抽象方法以及虚方法
         protected string viewId;
@@ -44,7 +45,7 @@ namespace FrameWork.UI
             viewId = view;
             StartAnim();
             OnShowView(data);
-            RegisterMessage();
+            if (!isInitDone) RegisterMessage();
             isInitDone = true;
         }
 
@@ -72,12 +73,13 @@ namespace FrameWork.UI
         protected virtual void OnClickCloseBtn()
         {
             CloseView();
-            ModelMgr.Instance.Common.PlayInterAds();
+
         }
 
 
         void OnDestroy()
         {
+            scaleSequence?.Kill();
             RemoveMessage();
             OnViewDestroy();
             StopAllCoroutines();
@@ -107,8 +109,9 @@ namespace FrameWork.UI
             {
                 if (animType == AnimType.Scale)
                 {
-                    _content.transform.localScale = Vector3.zero;
-                    var seq = DOTween.Sequence();
+                    scaleSequence?.Kill();
+                    _content.localScale = Vector3.zero;
+                    var seq = scaleSequence = DOTween.Sequence();
                     seq.Append(_content.transform.DOScale(1.2f, 0.2f).SetEase(Ease.InOutSine));
                     seq.Append(_content.transform.DOScale(1, 0.1f));
                     seq.OnComplete(OnStartAnimComplete);
@@ -138,8 +141,8 @@ namespace FrameWork.UI
             {
                 if (animType == AnimType.Scale)
                 {
-
-                    var seq = DOTween.Sequence();
+                    scaleSequence?.Kill();
+                    var seq = scaleSequence = DOTween.Sequence();
                     seq.Append(_content.transform.DOScale(1.2f, 0.1f).SetEase(Ease.InOutSine));
                     seq.Append(_content.transform.DOScale(0f, 0.2f));
                     seq.OnComplete(() =>

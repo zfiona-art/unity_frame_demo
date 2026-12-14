@@ -1,10 +1,12 @@
-namespace FrameWork.UI
+﻿namespace FrameWork.UI
 {
     public class ViewConf
     {
         public string Package;
         public string Path;
         public int id;
+        public bool CacheLayer;
+        public int ExclusivePriority;
 
         public ViewConf(int id, string path)
         {

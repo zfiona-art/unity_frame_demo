@@ -1,5 +1,15 @@
 <linker>
   <assembly fullname="Assembly-CSharp">
+    <type fullname="MainView" preserve="all" />
+    <type fullname="SettingView" preserve="all" />
+    <type fullname="NetErrView" preserve="all" />
+    <type fullname="MineDigrItem" preserve="all" />
+    <type fullname="SafeAreaAdapter" preserve="all" />
+    <type fullname="MsgTip" preserve="all" />
+    <type fullname="ButtonPressMotion" preserve="all" />
+    <type fullname="UILocalize" preserve="all" />
+    <type fullname="PoolConfig" preserve="all" />
+    <type fullname="PoolRule" preserve="all" />
     <type fullname="AdInfo" preserve="all" />
     <type fullname="DeviceInfo" preserve="all" />
     <type fullname="LanguageConfigItem" preserve="all" />

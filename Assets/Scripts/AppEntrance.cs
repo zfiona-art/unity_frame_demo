@@ -4,6 +4,7 @@ using LitJson;
 using Cysharp.Threading.Tasks;
 using FrameWork.Sound;
 using FrameWork.UI;
+using Manager;
 using UnityEngine;
 using YooAsset;
 
@@ -14,6 +15,7 @@ public class AppEntrance : MonoBehaviour
     public static AppEntrance Instance => _ins;
 
     private bool inited;
+    private ViewRouter router;
 
     /// <summary>First-login award: 150 SAT (0.00000150 BTC), stored in 10^-17 BTC units.</summary>
     public const long FirstLoginBtcAward = 150_000_000_000L;
@@ -46,21 +48,21 @@ public class AppEntrance : MonoBehaviour
         YooAssets.Initialize();
         SoundManager.Instance.Init();
         UIManager.Instance.Init(ViewPath.viewPathDic);
+        UIManager.Instance.ReleaseChildren = GameAssets.ReleaseItems;
+        router = gameObject.AddComponent<ViewRouter>();
 
         await LoadingStart();
         _lastIncomeMill = TimeUtil.GetCurrentUTCMilliSeconds();
         inited = true;
         SoundManager.Instance.PlayMusic("Sounds_bgm").Forget();
-        UIManager.Instance.LoadLayer(ViewId.Main).Forget();
-
-        LoadingView loadingView = UIManager.Instance.GetViewComp(ViewId.Loading) as LoadingView;
-        loadingView?.WaitClose(0.1f);
+        GameEvent.Send(GameEvent.LoadProgress, 1f);
+        await router.ShowMain();
     }
 
     private async UniTask LoadingStart()
     {
-        await UIManager.Instance.LoadPopUp(ViewId.Loading);
-        string packageName = "GameRes";
+        await router.ShowLoading();
+        string packageName = GameAssets.PackageName;
         var package = YooAssets.TryGetPackage(packageName) ?? YooAssets.CreatePackage(packageName);
         YooAssets.SetDefaultPackage(package);
         switch (PlayMode)
@@ -73,9 +75,13 @@ public class AppEntrance : MonoBehaviour
                 break;
         }
 
-        var config = new LanguagePathConfig { Package = "GameRes" };
+        GameEvent.Send(GameEvent.LoadProgress, .35f);
+        var config = new LanguagePathConfig { Package = packageName };
         await LocalizationMgr.Instance.Init(PlatformHelper.Platform.DeviceInfo().lan, config);
         await ConfigManager.Instance.Init();
+        GameEvent.Send(GameEvent.LoadProgress, .7f);
+        await ObjectPoolMgr.Instance.Init();
+        GameEvent.Send(GameEvent.LoadProgress, .9f);
         ModelMgr.Instance.Game.CheckOffline();
         ModelMgr.Instance.Task.Init();
         Debug.Log("当前语言和国家: " + PlatformHelper.Platform.DeviceInfo().lan + "," + PlatformHelper.Platform.DeviceInfo().cou);
@@ -84,7 +90,7 @@ public class AppEntrance : MonoBehaviour
 
     private async UniTask InitEditorPackage(ResourcePackage package)
     {
-        var buildResult = EditorSimulateModeHelper.SimulateBuild("GameRes");
+        var buildResult = EditorSimulateModeHelper.SimulateBuild(GameAssets.PackageName);
         var packageRoot = buildResult.PackageRootDirectory;
         var editorFileSystemParams = FileSystemParameters.CreateDefaultEditorFileSystemParameters(packageRoot);
         var initParameters = new EditorSimulateModeParameters();
@@ -94,11 +100,14 @@ public class AppEntrance : MonoBehaviour
         if (initOperation.Status == EOperationStatus.Succeed)
             Debug.Log("资源包初始化成功！");
         else
-            Debug.LogError($"资源包初始化失败：{initOperation.Error}");
+            throw new InvalidOperationException(initOperation.Error);
 
         var op = package.RequestPackageVersionAsync();
         await op;
-        await package.UpdatePackageManifestAsync(op.PackageVersion);
+        if (op.Status != EOperationStatus.Succeed) throw new InvalidOperationException(op.Error);
+        var manifest = package.UpdatePackageManifestAsync(op.PackageVersion);
+        await manifest;
+        if (manifest.Status != EOperationStatus.Succeed) throw new InvalidOperationException(manifest.Error);
     }
 
     private async UniTask InitOfflinePackage(ResourcePackage package)
@@ -113,11 +122,14 @@ public class AppEntrance : MonoBehaviour
         if (initOperation.Status == EOperationStatus.Succeed)
             Debug.Log("资源包初始化成功！");
         else
-            Debug.LogError($"资源包初始化失败：{initOperation.Error}");
+            throw new InvalidOperationException(initOperation.Error);
 
         var op = package.RequestPackageVersionAsync();
         await op;
-        await package.UpdatePackageManifestAsync(op.PackageVersion);
+        if (op.Status != EOperationStatus.Succeed) throw new InvalidOperationException(op.Error);
+        var manifest = package.UpdatePackageManifestAsync(op.PackageVersion);
+        await manifest;
+        if (manifest.Status != EOperationStatus.Succeed) throw new InvalidOperationException(manifest.Error);
     }
 
     private async UniTask Login()
@@ -167,16 +179,7 @@ public class AppEntrance : MonoBehaviour
     {
         var tcs = new UniTaskCompletionSource();
         Action retryAction = () => tcs.TrySetResult();
-        if (UIManager.Instance.IsShowing(ViewId.NetErrView))
-        {
-            var netErrPop = UIManager.Instance.GetViewComp(ViewId.NetErrView) as NetErrView;
-            netErrPop?.SetRetryAction(retryAction);
-        }
-        else
-        {
-            await UIManager.Instance.LoadPopUp(ViewId.NetErrView, new ViewContextData(retryAction));
-        }
-
+        GameEvent.Send(GameEvent.NetworkFailed, new LoginRetryRequest(retryAction));
         await tcs.Task;
     }
 
@@ -232,6 +235,9 @@ public class AppEntrance : MonoBehaviour
     void OnDestroy()
     {
         Application.lowMemory -= OnLowMemory;
+        UIManager.Instance.CloseAll();
+        UIManager.Instance.ReleaseChildren = null;
+        _ins = null;
         if (inited && !_paused) SettleIncome(TimeUtil.GetCurrentUTCMilliSeconds());
         if (inited && !_paused) ModelMgr.Instance.Game.OnOffline();
         CustomPrefesUtil.ForceSave();
@@ -241,6 +247,8 @@ public class AppEntrance : MonoBehaviour
     {
         SoundManager.Instance.ReleaseAudioCaches();
         SoundManager.Instance.StopAllLoopSounds();
+        UIManager.Instance.ClearCachedLayers();
+        if (ObjectPoolMgr.Instance) ObjectPoolMgr.Instance.ClearIdle();
         Resources.UnloadUnusedAssets();
     }
 }

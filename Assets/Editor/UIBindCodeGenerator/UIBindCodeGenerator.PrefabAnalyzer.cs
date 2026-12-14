@@ -1,4 +1,5 @@
-using System;
+﻿using System;
+using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -65,7 +66,18 @@ public static partial class UIBindCodeGenerator
                 return string.Compare(a.name, b.name, StringComparison.Ordinal);
             });
 
+            ValidateUniqueNames(result.MainNodes.Select(n => n.name).Concat(result.ItemNodes.Select(n => n.NodeName)), root.name);
+            foreach (var item in result.ItemNodes)
+                ValidateUniqueNames(item.ChildNodes.Select(n => n.name), root.name + "/" + item.NodeName);
             return result;
+        }
+
+        private static void ValidateUniqueNames(IEnumerable<string> names, string scope)
+        {
+            var duplicates = names.GroupBy(name => name, StringComparer.Ordinal)
+                .Where(group => group.Count() > 1).Select(group => group.Key).ToArray();
+            if (duplicates.Length != 0)
+                throw new InvalidOperationException("绑定作用域内节点重名，未生成脚本: " + scope + " -> " + string.Join(", ", duplicates));
         }
 
         /// <summary>
@@ -81,7 +93,7 @@ public static partial class UIBindCodeGenerator
 
                 // 检查当前节点是否匹配前缀
                 string childName = child.name;
-                foreach (var kvp in PrefixComponentMap)
+                foreach (var kvp in PrefixComponentMap.OrderByDescending(p => p.Key.Length))
                 {
                     if (childName.StartsWith(kvp.Key))
                     {
@@ -110,7 +122,7 @@ public static partial class UIBindCodeGenerator
 
                 // 检查当前节点是否匹配前缀
                 string childName = child.name;
-                foreach (var kvp in PrefixComponentMap)
+                foreach (var kvp in PrefixComponentMap.OrderByDescending(p => p.Key.Length))
                 {
                     if (childName.StartsWith(kvp.Key))
                     {

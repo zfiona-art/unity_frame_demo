@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
 /// 让挂载物体缓慢旋转，适合光效、光环等装饰性元素

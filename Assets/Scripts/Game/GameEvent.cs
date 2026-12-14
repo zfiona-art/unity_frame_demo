@@ -1,16 +1,19 @@
-﻿using System.Collections;
-using System.Collections.Generic;
-using UnityEngine;
+﻿using FrameWork.Message;
 
-public class GameEvent
+public static class GameEvent
 {
-    public const string GAME_OVER = "GAME_OVER";
-    public const string GAME_PAUSE = "GAME_PAUSE";
-    public const string GAME_RESUME = "GAME_RESUME";
-    
+    public const string OpenSettings = "UI.OpenSettings";
+    public const string CloseSettings = "UI.CloseSettings";
+    public const string Notice = "UI.Notice";
+    public const string LoadProgress = "Startup.Progress";
+    public const string NetworkFailed = "Network.Failed";
+    public const string NetworkReady = "Network.Ready";
+    public const string RetryNetwork = "Network.Retry";
+
+    public static void Send(string key, params object[] args) =>
+        MessageManager.Instance.SendMessage(key, args);
+
     public const string Update_Money = "Update_Money";
-    public const string Update_Money_Add = "Update_Money_Add";
-    public const string Update_Money_Cost = "Update_Money_Cost";
     public const string Update_Diamond = "Update_Diamond";
     public const string TASK_CHANGE = "task_change";
     public const string MINER_CHANGE = "miner_change";

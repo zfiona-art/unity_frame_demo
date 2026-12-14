@@ -1,137 +1,170 @@
-using System;
-using System.Collections;
+﻿using System;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
+using FrameWork.UI;
 using UnityEngine;
-using UnityEngine.UI;
-using YooAsset;
 
 namespace Manager
 {
-    public class ObjectPoolMgr : MonoBehaviour
+    public interface IPoolItem
     {
-        protected static ObjectPoolMgr instance = null;
-        public static ObjectPoolMgr Instance
+        void OnSpawn() { }
+        void OnRecycle();
+    }
+
+    [DefaultExecutionOrder(-100)]
+    [DisallowMultipleComponent]
+    public sealed class ObjectPoolMgr : MonoBehaviour
+    {
+        private sealed class Pool
         {
-            get { return instance; }
+            public RectTransform Template;
+            public PoolRule Rule;
+            public readonly Stack<RectTransform> Idle = new();
         }
 
-        [SerializeField] private int initSize = 5;
-        private Dictionary<Type, List<GameObject>> pools = new();
-        public Dictionary<Type, GameObject> Templates = new();
-        private Dictionary<Type, AssetHandle> _templateHandles = new();
-        bool isDestory = false;
+        public static ObjectPoolMgr Instance { get; private set; }
+        private readonly Dictionary<(string package, string path), Pool> pools = new();
+        // Disabled pages still own their items. Only an explicit Release makes them available.
+        private readonly Dictionary<GameObject, Pool> rented = new();
+        public int ActiveCount => rented.Count;
+        public bool IsRented(Component item) => item && rented.ContainsKey(item.gameObject);
 
-        void Awake()
+        private void Awake() => Instance = this;
+
+        public UniTask Init() => GameAssets.PrewarmItems(this);
+
+        public async UniTask Warm<T>() where T : Component
         {
-            instance = this;
+            var rule = ConfigManager.Instance.PoolFor(typeof(T).Name);
+            int count = Mathf.Min(rule.warm, rule.maxIdle);
+            if (count <= 0)
+                return;
+            string path = GameAssets.ItemPath<T>();
+            var template = await GameAssets.PreloadItemPrefab<T>();
+            if (!this || !template) return;
+            var pool = Register(GameAssets.PackageName, path, template);
+            while (pool.Idle.Count < count)
+                pool.Idle.Push(Create(pool));
         }
 
-        public async UniTask Init()
+        private Pool Register(string package, string path, RectTransform template)
         {
-            // pools.Add(typeof(TestPoolItem), new List<GameObject>());
-            await UniTask.WhenAll(
-                // InitPool<TestPoolItem>("Game_TestPoolItem", transform)
-            );
-            
+            if (pools.TryGetValue((package, path), out var existing)) return existing;
+            var pool = new Pool { Template = template, Rule = ConfigManager.Instance.PoolFor(template.name) };
+            pools.Add((package, path), pool);
+            return pool;
         }
 
-        private async UniTask InitPool<T>(string packageName, Transform parent)
+        private RectTransform Create(Pool pool)
         {
-            if (isDestory) return;
-            var handle = YooAssets.LoadAssetAsync<GameObject>(packageName);
-            await handle;
-            var template = handle.GetAssetObject<GameObject>();
-            if (!Templates.ContainsKey(typeof(T))) Templates.Add(typeof(T), template);
-            if (!_templateHandles.ContainsKey(typeof(T))) _templateHandles.Add(typeof(T), handle);
-            for (int i = 0; i < initSize; i++)
+            var rect = Instantiate(pool.Template, transform, false);
+            rect.gameObject.SetActive(false);
+            if (Localization.localizationHasBeenSet)
+                LocalizationMgr.Instance.LocalizeNode(rect.gameObject);
+            UIManager.Instance.SetLayerRecursively(rect.gameObject, LayerMask.NameToLayer("UI"));
+            return rect;
+        }
+
+        public T Get<T>(string package, string path, Transform parent) where T : Component
+        {
+            if (!parent) throw new ArgumentNullException(nameof(parent));
+            if (!pools.TryGetValue((package, path), out var pool))
+                pool = Register(package, path, GameAssets.LoadItemPrefab<T>(package, path));
+            var template = pool.Template;
+            if (!template.TryGetComponent<T>(out _))
+                throw new InvalidOperationException($"Missing {typeof(T).Name} on {path}");
+            RectTransform rect = null;
+            while (!rect && pool.Idle.Count > 0)
+                rect = pool.Idle.Pop();
+            if (!rect) rect = Create(pool);
+            rect.SetParent(parent, false);
+            rect.anchorMin = template.anchorMin;
+            rect.anchorMax = template.anchorMax;
+            rect.pivot = template.pivot;
+            rect.sizeDelta = template.sizeDelta;
+            rect.anchoredPosition3D = template.anchoredPosition3D;
+            rect.localRotation = template.localRotation;
+            rect.localScale = template.localScale;
+            rect.name = template.name;
+            rented.Add(rect.gameObject, pool);
+            rect.gameObject.SetActive(true);
+            var item = rect.GetComponent<T>();
+            if (item is IPoolItem reusable)
+                reusable.OnSpawn();
+            return item;
+        }
+
+        public void Release(Component item)
+        {
+            if (!item || !rented.Remove(item.gameObject, out var pool)) return;
+            var rect = (RectTransform)item.transform;
+            if (rect.TryGetComponent<IPoolItem>(out var reset))
+                reset.OnRecycle();
+            ReleaseChildren(rect);
+            rect.gameObject.SetActive(false);
+            rect.SetParent(transform, false);
+            if (pool.Idle.Count < pool.Rule.maxIdle)
+                pool.Idle.Push(rect);
+            else
+                Destroy(rect.gameObject);
+        }
+
+        public void ReleaseChildren(Transform parent)
+        {
+            if (!parent) return;
+            for (int i = parent.childCount - 1; i >= 0; i--)
             {
-                var item = Instantiate(template, parent);
-                item.SetActive(false);
-                pools[typeof(T)].Add(item);
+                var child = parent.GetChild(i);
+                if (rented.ContainsKey(child.gameObject)) Release(child);
+                else ReleaseChildren(child);
             }
         }
 
-        private async UniTask InitCountPool<T>(string packageName, Transform parent, int count)
-        {
-            if (isDestory) return;
-            var handle = YooAssets.LoadAssetAsync<GameObject>(packageName);
-            await handle;
-            var template = handle.GetAssetObject<GameObject>();
-            if (!Templates.ContainsKey(typeof(T))) Templates.Add(typeof(T), template);
-            if (!_templateHandles.ContainsKey(typeof(T))) _templateHandles.Add(typeof(T), handle);
-            for (int i = 0; i < count; i++)
-            {
-                var item = Instantiate(template, parent);
-                item.SetActive(false);
-                pools[typeof(T)].Add(item);
-            }
-        }
-
-        public GameObject Get<T>()
-        {
-            if (isDestory) return null;
-            if (!pools.ContainsKey(typeof(T))) throw new Exception(typeof(T).Name + " Pool Not Initialized");
-            var pool = pools[typeof(T)];
-            for (int i = 0; i < pool.Count; i++)
-            {
-                if (!pool[i].activeSelf)
-                {
-                    pool[i].SetActive(true);
-                    return pool[i];
-                }
-            }
-            if (pool.Count == 0) return null;
-            var go = Instantiate(Templates[typeof(T)], pool[0].transform.parent);
-            pool.Add(go);
-            return go;
-        }
+        public GameObject Get<T>() where T : Component =>
+            Get<T>(GameAssets.PackageName, GameAssets.ItemPath<T>(), transform).gameObject;
 
         public void Release<T>(GameObject obj)
         {
-            if (isDestory) return;
-            if (!pools.ContainsKey(typeof(T))) return;
-            if (pools[typeof(T)].Contains(obj))
-            {
-                obj.SetActive(false);
-                obj.transform.SetParent(transform);
-            }
+            if (obj) Release(obj.transform);
         }
 
-        public void Clear()
+        public void Clear() => ClearIdle();
+
+        public void ClearPool<T>() where T : Component =>
+            ClearPool((GameAssets.PackageName, GameAssets.ItemPath<T>()));
+
+        public void ClearIdle()
         {
-            foreach (var pool in pools.Values)
-            {
-                for (int i = pool.Count - 1; i >= 0; i--)
-                {
-                    Destroy(pool[i]);
-                    pool.RemoveAt(i);
-                }
-            }
+            foreach (var key in new List<(string, string)>(pools.Keys))
+                ClearPool(key);
         }
 
-        public void ClearPool<T>()
+        private void ClearPool((string package, string path) key)
         {
-            if (isDestory) return;
-            if (pools.ContainsKey(typeof(T)))
+            if (!pools.TryGetValue(key, out var pool))
+                return;
+            while (pool.Idle.Count > 0)
             {
-                var pool = pools[typeof(T)];
-                for (int i = pool.Count - 1; i >= 0; i--)
-                {
-                    if (pool[i] != null)
-                        Destroy(pool[i]);
-                }
-                pool.Clear();
+                var idle = pool.Idle.Pop();
+                if (idle)
+                    Destroy(idle.gameObject);
             }
+            if (rented.ContainsValue(pool))
+                return;
+            pools.Remove(key);
+            GameAssets.ReleaseTemplate(key);
         }
+
         private void OnDestroy()
         {
-            foreach (var handle in _templateHandles.Values)
-                handle?.Release();
-            _templateHandles.Clear();
-            Clear();
-            isDestory = true;
+            if (Instance == this)
+            {
+                Instance = null;
+                GameAssets.ReleaseItemPrefabs();
+            }
+            pools.Clear();
+            rented.Clear();
         }
     }
 }
-struct TestPoolItem { }

@@ -1,0 +1,6 @@
+{
+  "defaultRule": { "warm": 0, "maxIdle": 8 },
+  "items": [
+    { "item": "MineDigrItem", "warm": 5, "maxIdle": 12 }
+  ]
+}

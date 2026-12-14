@@ -1,4 +1,4 @@
-
+﻿
 public class ModelMgr : Singleton<ModelMgr>
 {
     public CommonModel Common;

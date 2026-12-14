@@ -1,46 +1,36 @@
-using System;
-using UnityEngine;
-using System.Collections.Generic;
+﻿using UnityEngine;
 
+[RequireComponent(typeof(RectTransform))]
+[DisallowMultipleComponent]
 public class SafeAreaAdapter : MonoBehaviour
 {
-    [SerializeField] private float upOffset = 40;//向上偏移的距离
-    private RectTransform rectTransform;
-    private Rect lastSafeArea;
-    private int lastWidth;
+    [SerializeField] private float upOffset;
+    private RectTransform area;
+    private float lastTop;
     private int lastHeight;
 
-    private void Awake()
+    private void OnEnable()
     {
-        rectTransform = GetComponent<RectTransform>();
-        Apply();
+        area = (RectTransform)transform;
+        Apply(Screen.safeArea.yMax, Screen.height);
     }
 
     private void Update()
     {
-        if (lastSafeArea != Screen.safeArea ||
-            lastWidth != Screen.width ||
-            lastHeight != Screen.height)
-        {
-            Apply();
-        }
+        float top = Screen.safeArea.yMax;
+        if (top != lastTop || Screen.height != lastHeight)
+            Apply(top, Screen.height);
     }
 
-    private void Apply()
+    private void Apply(float top, int height)
     {
-        Rect safeArea = Screen.safeArea;
-
-        lastSafeArea = safeArea;
-        lastWidth = Screen.width;
-        lastHeight = Screen.height;
-
-        float topAnchor = (safeArea.yMax + upOffset) / Screen.height;
-        if(topAnchor > 1) return;
-        
-        rectTransform.anchorMin = new Vector2(0f, 0f);
-        rectTransform.anchorMax = new Vector2(1f, topAnchor);
-
-        rectTransform.offsetMin = Vector2.zero;
-        rectTransform.offsetMax = Vector2.zero;
+        if (height <= 0)
+            return;
+        lastTop = top;
+        lastHeight = height;
+        area.anchorMin = Vector2.zero;
+        area.anchorMax = new Vector2(1f, Mathf.Clamp01((top + upOffset) / height));
+        area.offsetMin = Vector2.zero;
+        area.offsetMax = Vector2.zero;
     }
 }

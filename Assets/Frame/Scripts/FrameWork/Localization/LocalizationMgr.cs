@@ -54,12 +54,7 @@ public class LocalizationMgr : Singleton<LocalizationMgr>
 
         this.lan = lang;
         Localization.Language = lang;
-        // UILocalize 已通过语言事件刷新；补做未绑定文本的扫描。
-        foreach (var text in Object.FindObjectsOfType<Text>(true))
-            if (!text.GetComponent<UILocalize>()) ApplyTextLocalization(text);
-        foreach (var text in Object.FindObjectsOfType<TMPro.TMP_Text>(true))
-            if (!text.GetComponent<UILocalize>()) ApplyTextLocalization(text);
-
+        // 已绑定的 UILocalize 随语言事件刷新，避免把动态文本识别成翻译键。
         MessageManager.Instance.SendMessage("MessageName.LanguageChange");
     }
 

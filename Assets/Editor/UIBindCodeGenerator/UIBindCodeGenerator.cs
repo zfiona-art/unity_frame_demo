@@ -1,10 +1,9 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
+using System.Linq;
+using UnityEditor.Compilation;
 using System.Text;
-using FrameWork.UI;
-using Spine.Unity;
 using UnityEditor;
 using UnityEditor.Callbacks;
 using UnityEngine;
@@ -40,19 +39,84 @@ public static partial class UIBindCodeGenerator
 
     #region 配置与常量
 
+    // Adapt these only when installing the fallback generator in a project without its own generator.
+    public static string ViewScriptDirectory = "Assets/Scripts/View";
+    public static string ItemScriptDirectory = "Assets/Scripts/View/Item";
+    public static string PageBaseTypeName = "FrameWork.UI.ViewBase";
+    public static string ScriptNamespace = "";
+
     /// <summary>前缀到组件类型的映射表</summary>
     private static readonly Dictionary<string, Type> PrefixComponentMap = new Dictionary<string, Type>
     {
+        { "go",     typeof(GameObject) },
         { "btn",    typeof(Button) },
         { "txt",    typeof(Text) },
         { "slider", typeof(Slider) },
         { "input",  typeof(InputField) },
         { "tog",    typeof(Toggle) },
         { "img",    typeof(Image) },
+        { "raw",    typeof(RawImage) },
         { "rect",   typeof(RectTransform) },
         { "scroll", typeof(ScrollRect) },
-        { "spine",  typeof(SkeletonGraphic) },
+
     };
+
+    static UIBindCodeGenerator()
+    {
+        var spine = GetDerivedTypes<Graphic>()
+            .FirstOrDefault(t => t.FullName == "Spine.Unity.SkeletonGraphic");
+        if (spine != null)
+            PrefixComponentMap.Add("spine", spine);
+        var tmpText = GetDerivedTypes<Component>().FirstOrDefault(t => t.FullName == "TMPro.TMP_Text");
+        var tmpInput = GetDerivedTypes<Component>().FirstOrDefault(t => t.FullName == "TMPro.TMP_InputField");
+        if (tmpText != null)
+            PrefixComponentMap.Add("tmp", tmpText);
+        if (tmpInput != null)
+            PrefixComponentMap.Add("tmpInput", tmpInput);
+    }
+
+    private static IEnumerable<Type> GetDerivedTypes<T>()
+    {
+#if UNITY_2019_2_OR_NEWER
+        return TypeCache.GetTypesDerivedFrom<T>();
+#else
+        return AppDomain.CurrentDomain.GetAssemblies().SelectMany(a =>
+        {
+            try
+            {
+                return a.GetTypes();
+            }
+            catch (System.Reflection.ReflectionTypeLoadException e)
+            {
+                return e.Types.Where(t => t != null).ToArray();
+            }
+        }).Where(t => t != typeof(T) && typeof(T).IsAssignableFrom(t));
+#endif
+    }
+
+    private static Type GetPageBaseType()
+    {
+        var editorAssemblies = new HashSet<string>(CompilationPipeline.GetAssemblies()
+            .Where(a => (a.flags & AssemblyFlags.EditorAssembly) != 0).Select(a => a.name));
+        var candidates = GetDerivedTypes<MonoBehaviour>()
+            .Where(t => (string.IsNullOrEmpty(PageBaseTypeName) ? t.Name == "ViewBase" : t.FullName == PageBaseTypeName) && t.IsVisible && !t.IsSealed && !t.ContainsGenericParameters
+                && !editorAssemblies.Contains(t.Assembly.GetName().Name)).ToArray();
+        if (candidates.Length == 0)
+        {
+            if (!string.IsNullOrEmpty(PageBaseTypeName))
+                throw new InvalidOperationException("指定的页面基类不可用: " + PageBaseTypeName);
+            return typeof(MonoBehaviour);
+        }
+        var pageBase = string.IsNullOrEmpty(PageBaseTypeName) ? null : candidates[0];
+        if (pageBase == null && candidates.Length > 1)
+            throw new InvalidOperationException("多个可用的 ViewBase，请在随附生成器中指定页面基类：" +
+                string.Join(", ", candidates.Select(t => t.FullName)));
+        pageBase = pageBase ?? candidates[0];
+        if (pageBase.GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+            | System.Reflection.BindingFlags.NonPublic).Any(m => m.IsAbstract))
+            throw new InvalidOperationException("页面基类含抽象成员，请先按项目模板创建具体页面脚本: " + pageBase.FullName);
+        return pageBase;
+    }
 
     /// <summary>
     /// 根据 item 节点名获取脚本名：itemShop -> ShopItem
@@ -70,8 +134,27 @@ public static partial class UIBindCodeGenerator
         return nodeName + "Item";
     }
 
-    private const string PendingMainUIKey  = "UIBindCodeGenerator_PendingMainUIPath";
-    private const string PendingNodeUIKey  = "UIBindCodeGenerator_PendingNodeUIPath";
+    private static string GetItemTypeName(string scriptName, ISet<string> imports)
+    {
+        var candidates = GetDerivedTypes<MonoBehaviour>().Where(t => t.Name == scriptName).ToArray();
+        if (candidates.Length > 1)
+            throw new InvalidOperationException("多个同名 Item，请指定项目类型: " + scriptName);
+        if (candidates.Length == 1)
+            return TypeName(candidates[0], imports);
+        if (!string.IsNullOrEmpty(ScriptNamespace))
+            imports.Add(ScriptNamespace);
+        return scriptName;
+    }
+
+    private static string TypeName(Type type, ISet<string> imports)
+    {
+        if (!string.IsNullOrEmpty(type.Namespace))
+            imports.Add(type.Namespace);
+        return type.IsNested ? TypeName(type.DeclaringType, imports) + "." + type.Name : type.Name;
+    }
+
+    private static string PendingMainUIKey => Application.dataPath + "/UIBindCodeGenerator/PendingMain";
+    private static string PendingNodeUIKey => Application.dataPath + "/UIBindCodeGenerator/PendingNode";
 
     #endregion
 
@@ -90,9 +173,16 @@ public static partial class UIBindCodeGenerator
             return;
         }
 
+        var prefabPath = AssetDatabase.GetAssetPath(prefab);
+        if (string.IsNullOrEmpty(prefabPath) || !prefabPath.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("请先保存预制体，并在 Project 窗口选择实际 prefab asset。");
         var className      = prefab.name;
-        var viewDir        = "Assets/Scripts/View";
-        var mainScriptPath = Path.Combine(viewDir, $"{className}.cs");
+        var viewDir        = ViewScriptDirectory;
+        var attached = prefab.GetComponents<MonoBehaviour>().FirstOrDefault(c => c && c.GetType().Name == className);
+        var mainScriptPath = attached != null ? GetScriptPath(attached.GetType()) : Path.Combine(viewDir, $"{className}.cs");
+        if (string.IsNullOrEmpty(mainScriptPath))
+            throw new InvalidOperationException("页面脚本不可编辑，请沿用项目生成器。");
+        RequireWritableScript(mainScriptPath);
         var isNewScript    = false;
 
         // ── 生成骨架脚本 ──
@@ -103,8 +193,8 @@ public static partial class UIBindCodeGenerator
                 Directory.CreateDirectory(viewDir);
 
             var collected = PrefabAnalyzer.CollectAllNodes(prefab);
-            CodeGen.GenerateItemScripts(collected);
             CodeGen.GenerateSkeletonScript(className, mainScriptPath, collected);
+            CodeGen.GenerateItemScripts(collected);
             Debug.Log($"生成主体代码: {mainScriptPath}");
         }
 
@@ -122,7 +212,7 @@ public static partial class UIBindCodeGenerator
         }
 
         // 脚本已编译，直接处理
-        AttachAndGenerate(prefab, script.GetClass());
+        AttachAndGenerate(prefab, script.GetClass(), attached != null && !isNewScript);
     }
 
     // ───────────────────────────────────────────────
@@ -161,13 +251,17 @@ public static partial class UIBindCodeGenerator
             Debug.LogError($"无法加载 Prefab: {path}");
             return;
         }
-        var uiBase = prefab.GetComponent<ViewBase>();
+        var uiBase = prefab.GetComponents<MonoBehaviour>().FirstOrDefault(c => c && c.GetType().Name == prefab.name);
         if (uiBase == null)
         {
-            Debug.LogError($"无法加载 ViewBase: {prefab.name}");
+            Debug.LogError($"无法加载页面组件: {prefab.name}");
             return;
         }
         Binding.AutoBindNode(prefab, uiBase);
+        // Removed fields still existed when the prefab was renamed before compilation.
+        PrefabUtility.SavePrefabAsset(prefab, out bool saved);
+        if (!saved)
+            throw new IOException("无法更新预制体绑定: " + path);
     }
     
     private static void TryHandlePendingMainPrefab(string path)
@@ -181,8 +275,11 @@ public static partial class UIBindCodeGenerator
         }
 
         var className      = prefab.name;
-        var viewDir        = "Assets/Scripts/View";
-        var mainScriptPath = Path.Combine(viewDir, $"{className}.cs");
+        var viewDir        = ViewScriptDirectory;
+        var attached = prefab.GetComponents<MonoBehaviour>().FirstOrDefault(c => c && c.GetType().Name == className);
+        var mainScriptPath = attached != null ? GetScriptPath(attached.GetType()) : Path.Combine(viewDir, $"{className}.cs");
+        if (string.IsNullOrEmpty(mainScriptPath))
+            throw new InvalidOperationException("页面脚本不可编辑，请沿用项目生成器。");
         var script = AssetDatabase.LoadAssetAtPath<MonoScript>(mainScriptPath);
         if (script == null)
         {
@@ -197,7 +294,7 @@ public static partial class UIBindCodeGenerator
             return;
         }
         
-        AttachAndGenerate(prefab, componentType);
+        AttachAndGenerate(prefab, componentType, false);
     }
 
     #endregion
@@ -206,27 +303,19 @@ public static partial class UIBindCodeGenerator
     //  流程编排
     // ───────────────────────────────────────────────
 
-    private static void AttachAndGenerate(GameObject prefab, Type componentType)
+    private static void AttachAndGenerate(GameObject prefab, Type componentType, bool checkUnused)
     {
-        // 附加组件到预制体
-        if (prefab.GetComponent(componentType) == null)
+        var page = prefab.GetComponent(componentType) as MonoBehaviour;
+        if (page == null)
         {
-            var newUI = prefab.AddComponent(componentType) as ViewBase;
+            page = prefab.AddComponent(componentType) as MonoBehaviour;
+            if (page == null)
+                throw new InvalidOperationException($"无法附加页面脚本 {componentType.FullName}");
             EditorUtility.SetDirty(prefab);
             AssetDatabase.SaveAssets();
-            Debug.Log($"已将 {componentType.Name} 脚本附加到预制体");
-            
-            Binding.AutoBindNode(prefab, newUI);
-            return;
         }
-        
-        var uiBase = prefab.GetComponent<ViewBase>();
-        if (uiBase == null)
-        {
-            Debug.LogError($"无法加载 ViewBase: {prefab.name}");
-            return;
-        }
-        ReGenerate(prefab, uiBase);
+        if (!CodeGen.GenerateNode(prefab, page, checkUnused))
+            Binding.AutoBindNode(prefab, page);
     }
 
     // ───────────────────────────────────────────────
@@ -236,12 +325,9 @@ public static partial class UIBindCodeGenerator
     /// <summary>
     /// 重新生成组件代码并等待编译完成后自动绑定
     /// </summary>
-    public static void ReGenerate(GameObject root, ViewBase uiBase)
+    public static void ReGenerate(GameObject root, MonoBehaviour uiBase)
     {
-        var hasChanged = CodeGen.GenerateNode(root, uiBase);
-        if (!hasChanged)
-        {
+        if (!CodeGen.GenerateNode(root, uiBase))
             Binding.AutoBindNode(root, uiBase);
-        }
     }
 }

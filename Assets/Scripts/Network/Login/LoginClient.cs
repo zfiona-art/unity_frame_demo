@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Network.Base;
 
 public partial class NetClient

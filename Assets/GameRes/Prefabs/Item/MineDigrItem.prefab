@@ -50,9 +50,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 89fa38e9ebee743b7904df9af35e105d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  spine: {fileID: 2740262478422600432}
-  roleRoot: {fileID: 5020434194830794254}
   rectCoin: {fileID: 3050241219547264276}
+  rectRoleRoot: {fileID: 5020434194830794254}
+  spineRole: {fileID: 2740262478422600432}
 --- !u!1 &3743764766064055774
 GameObject:
   m_ObjectHideFlags: 0
@@ -140,7 +140,7 @@ GameObject:
   - component: {fileID: 7582812925744338369}
   - component: {fileID: 2740262478422600432}
   m_Layer: 0
-  m_Name: Spine
+  m_Name: spineRole
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -246,7 +246,7 @@ GameObject:
   m_Component:
   - component: {fileID: 5020434194830794254}
   m_Layer: 0
-  m_Name: RoleItem
+  m_Name: rectRoleRoot
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
